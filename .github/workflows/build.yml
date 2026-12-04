@@ -20,6 +20,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      # 인터넷이 안 될 때 쓸 화면을 앱 안에 함께 넣기
+      - name: Bundle web screens
+        run: |
+          git clone --depth 1 https://github.com/lawbody1074/meongnyang-web /tmp/web
+          mkdir -p app/src/main/assets/web
+          cp /tmp/web/*.html /tmp/web/*.css /tmp/web/*.js app/src/main/assets/web/
       - run: gradle assembleDebug --no-daemon
 
       # 폰에서 바로 받을 수 있게 Releases에 올림 (항상 최신 하나만 유지)

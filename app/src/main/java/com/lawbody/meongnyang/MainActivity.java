@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private PermissionRequest pendingCam;
     private boolean triedLocal;
+    private volatile int insetTop = -1, insetBottom = 0;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -76,9 +77,11 @@ public class MainActivity extends Activity {
                 });
             }
         });
-        // 화면 끝까지 그리기: 상태바·내비바 높이만큼 여백
+        // 화면 끝까지 그리기: 상태바·내비바 높이는 웹이 Android.insets()로 받아서 여백을 줌
         web.setOnApplyWindowInsetsListener((v, in) -> {
-            v.setPadding(0, in.getSystemWindowInsetTop(), 0, in.getSystemWindowInsetBottom());
+            float dp = getResources().getDisplayMetrics().density;
+            insetTop = Math.round(in.getSystemWindowInsetTop() / dp);
+            insetBottom = Math.round(in.getSystemWindowInsetBottom() / dp);
             return in;
         });
         setContentView(web);
@@ -115,6 +118,10 @@ public class MainActivity extends Activity {
             String w = prefs().getString("web", null);
             return w != null ? w : migrate();
         }
+
+        /** "위,아래" (CSS px) · 아직 모르면 "-1,0" */
+        @JavascriptInterface
+        public String insets() { return insetTop + "," + insetBottom; }
 
         @JavascriptInterface
         public void save(String json) { prefs().edit().putString("web", json).apply(); }

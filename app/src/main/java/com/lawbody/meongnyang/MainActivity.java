@@ -48,9 +48,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().setStatusBarColor(0xFF2B4C7E);
+        getWindow().setStatusBarColor(0xFFE9694A);
         web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#EEF2F7"));
+        web.setBackgroundColor(Color.parseColor("#FFF5EE"));
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -85,6 +85,7 @@ public class MainActivity extends Activity {
             return in;
         });
         setContentView(web);
+        registerBack();
         web.loadUrl(REMOTE + "?v=" + System.currentTimeMillis());
     }
 
@@ -96,11 +97,26 @@ public class MainActivity extends Activity {
         pendingCam = null;
     }
 
+    /**
+     * 폰 뒤로가기: 화면(웹)에 한 단계 뒤로 가 달라고 물어봄.
+     * 웹이 처리했으면(true) 그대로, 첫 화면이라 더 갈 곳이 없으면(false) 앱 종료.
+     * 안드로이드 13+ (특히 16)는 onBackPressed 대신 OnBackInvokedCallback을 씀.
+     */
+    private void handleBack() {
+        web.evaluateJavascript("(window.__mncBack ? window.__mncBack() : false)", r -> {
+            if (!"true".equals(r)) finish();
+        });
+    }
+
     @Override
     @SuppressWarnings("deprecation")
-    public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
-        else super.onBackPressed();
+    public void onBackPressed() { handleBack(); }
+
+    private void registerBack() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
     }
 
     @Override

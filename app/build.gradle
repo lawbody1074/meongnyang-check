@@ -10,8 +10,8 @@ android {
         applicationId 'com.lawbody.meongnyang'
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName '0.5'
+        versionCode 6
+        versionName '0.6'
     }
 
     // 테스트용 고정 서명 (빌드마다 열쇠가 바뀌면 폰에서 업데이트 설치가 안 됨)

@@ -2,8 +2,11 @@ package com.lawbody.meongnyang;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
-import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,15 +17,16 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.GridLayout;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -33,45 +37,55 @@ import java.util.Locale;
 
 public class MainActivity extends Activity {
 
-    private enum Screen { HOME, GUIDE, MEASURE, RESULT }
-    private Screen screen = Screen.HOME;
+    private enum Screen { MAIN, BREATH, GUIDE, MEASURE, RESULT }
+    private Screen screen = Screen.MAIN;
     private final Handler h = new Handler(Looper.getMainLooper());
 
-    // 측정 상태
     private final List<Long> taps = new ArrayList<>();
     private long startAt;
     private int duration;
     private boolean running;
+    private boolean showAll;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().setStatusBarColor(UI.NAVY);
-        if (Records.guideSeen(this)) showHome(); else showGuide(true);
+        showMain();
     }
 
     @Override
     public void onBackPressed() {
-        if (screen == Screen.HOME) super.onBackPressed();
-        else { stopMeasure(); showHome(); }
+        switch (screen) {
+            case MAIN: super.onBackPressed(); break;
+            case BREATH: showMain(); break;
+            default: stopMeasure(); showBreath();
+        }
     }
 
     // ============================ 공통 틀 ============================
-    /** 위쪽 남색 머리 + 스크롤 본문 */
-    private LinearLayout frame(String title, String sub, View.OnClickListener onTitle) {
+    private LinearLayout frame(String title, String sub, View.OnClickListener onSub, boolean back) {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(UI.BG);
 
         LinearLayout head = new LinearLayout(this);
-        head.setOrientation(LinearLayout.VERTICAL);
+        head.setGravity(Gravity.CENTER_VERTICAL);
         head.setBackgroundColor(UI.NAVY);
-        int p = UI.dp(this, 20);
-        head.setPadding(p, UI.dp(this, 14), p, UI.dp(this, 16));
-        TextView t = UI.text(this, title, 24, 0xFFFFFFFF, true);
-        head.addView(t);
-        if (sub != null) head.addView(UI.text(this, sub, 14, 0xFFC3D2EA, false));
-        if (onTitle != null) head.setOnClickListener(onTitle);
+        int p = UI.dp(this, 18);
+        head.setPadding(back ? UI.dp(this, 6) : p, UI.dp(this, 14), p, UI.dp(this, 14));
+        if (back) {
+            TextView bk = UI.text(this, "‹", 32, 0xFFFFFFFF, false);
+            bk.setPadding(UI.dp(this, 10), 0, UI.dp(this, 12), 0);
+            bk.setOnClickListener(v -> onBackPressed());
+            head.addView(bk);
+        }
+        LinearLayout tbox = new LinearLayout(this);
+        tbox.setOrientation(LinearLayout.VERTICAL);
+        tbox.addView(UI.text(this, title, 22, 0xFFFFFFFF, true));
+        if (sub != null) tbox.addView(UI.text(this, sub, 13.5f, 0xFFC3D2EA, false));
+        if (onSub != null) tbox.setOnClickListener(onSub);
+        head.addView(tbox, new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(head);
 
         ScrollView sv = new ScrollView(this);
@@ -85,117 +99,171 @@ public class MainActivity extends Activity {
         return body;
     }
 
-    /** 안드로이드 15+ 화면 끝까지 그리기 대응: 상태바·내비바만큼 여백 */
     private void applyInsets(View root, View head) {
         final int bl = root.getPaddingLeft(), bt = root.getPaddingTop(), br = root.getPaddingRight(), bb = root.getPaddingBottom();
+        final int ht = head == null ? 0 : head.getPaddingTop();
         root.setOnApplyWindowInsetsListener((v, in) -> {
             int top = in.getSystemWindowInsetTop(), bottom = in.getSystemWindowInsetBottom();
             if (head != null) {
-                head.setPadding(head.getPaddingLeft(), UI.dp(this, 14) + top, head.getPaddingRight(), head.getPaddingBottom());
+                head.setPadding(head.getPaddingLeft(), ht + top, head.getPaddingRight(), head.getPaddingBottom());
                 v.setPadding(bl, bt, br, bb + bottom);
-            } else {
-                v.setPadding(bl, bt + top, br, bb + bottom);
-            }
+            } else v.setPadding(bl, bt + top, br, bb + bottom);
             return in;
         });
         root.requestApplyInsets();
     }
 
-    // ============================ 홈 ============================
-    private void showHome() {
-        screen = Screen.HOME;
-        String pet = Records.petName(this);
-        LinearLayout body = frame("멍냥체크", pet + " · " + (Records.isCat(this) ? "고양이" : "강아지") + "  ✎", v -> editPet());
+    // ============================ 첫 화면: 4칸 ============================
+    private void showMain() {
+        screen = Screen.MAIN;
+        stopMeasure();
+        LinearLayout body = frame("멍냥체크", Records.petName(this) + "  ✎", v -> editInfo(this::showMain), false);
 
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(2);
+        String[][] tiles = {
+                {"🫁", "수면 호흡수", "on"},
+                {"🩸", "혈당 체크", ""},
+                {"💊", "투약 알림", ""},
+                {"📒", "건강 기록", ""}};
+        int gap = UI.dp(this, 6);
+        for (String[] t : tiles) {
+            boolean on = "on".equals(t[2]);
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER);
+            android.graphics.drawable.GradientDrawable bg = UI.round(on ? UI.CARD : 0xFFE6EBF2, 20, this);
+            bg.setStroke(UI.dp(this, on ? 2 : 1), on ? UI.NAVY : UI.LINE);
+            tile.setBackground(bg);
+            TextView ic = UI.text(this, t[0], 40, UI.INK, false);
+            ic.setGravity(Gravity.CENTER);
+            if (!on) ic.setAlpha(.35f);
+            tile.addView(ic);
+            TextView lb = UI.text(this, t[1], 17, on ? UI.INK : UI.MUTE, true);
+            lb.setGravity(Gravity.CENTER);
+            tile.addView(lb);
+            if (on) {
+                Records.Rec last = lastRec();
+                TextView sub = UI.text(this, last == null ? "재러 가기" : "최근 " + last.bpm + "회", 13.5f,
+                        last == null ? UI.MUTE : UI.statusColor(last.bpm), true);
+                sub.setGravity(Gravity.CENTER);
+                tile.addView(sub);
+                tile.setOnClickListener(v -> showBreath());
+            } else {
+                TextView sub = UI.text(this, "준비 중", 13, UI.MUTE, false);
+                sub.setGravity(Gravity.CENTER);
+                tile.addView(sub);
+                tile.setOnClickListener(v -> Toast.makeText(this, "곧 추가될 기능이에요", Toast.LENGTH_SHORT).show());
+            }
+            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(
+                    GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f));
+            lp.width = 0;
+            lp.height = UI.dp(this, 160);
+            lp.setMargins(gap, gap, gap, gap);
+            g.addView(tile, lp);
+        }
+        body.addView(g);
+    }
+
+    private Records.Rec lastRec() {
+        List<Records.Rec> all = Records.all(this);
+        return all.isEmpty() ? null : all.get(all.size() - 1);
+    }
+
+    // ============================ 수면 호흡수 홈 ============================
+    private void showBreath() {
+        screen = Screen.BREATH;
+        if (!Records.guideSeen(this)) { showGuide(true); return; }
+        String pet = Records.petName(this);
+        LinearLayout body = frame("수면 호흡수", pet, null, true);
         List<Records.Rec> all = Records.all(this);
 
-        // 최근 결과
+        // 최근 결과 (한 줄)
         LinearLayout last = UI.card(this);
-        last.addView(UI.text(this, "최근 수면 호흡수", 13, UI.MUTE, true));
         if (all.isEmpty()) {
-            last.addView(UI.text(this, "아직 기록이 없어요", 20, UI.INK, true));
-            last.addView(UI.text(this, pet + "가 푹 잠들었을 때 재보세요.", 14, UI.MUTE, false));
+            last.addView(UI.text(this, "아직 기록이 없어요", 18, UI.INK, true));
+            last.addView(UI.text(this, "푹 잠들었을 때 재보세요", 14, UI.MUTE, false));
         } else {
             Records.Rec r = all.get(all.size() - 1);
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.BOTTOM);
-            TextView big = UI.text(this, String.valueOf(r.bpm), 44, UI.statusColor(r.bpm), true);
-            row.addView(big);
-            TextView unit = UI.text(this, " 회/분", 16, UI.MUTE, false);
-            unit.setPadding(0, 0, 0, UI.dp(this, 8));
+            row.addView(UI.text(this, String.valueOf(r.bpm), 44, UI.statusColor(r.bpm), true));
+            TextView unit = UI.text(this, " 회/분  ", 15, UI.MUTE, false);
+            unit.setPadding(0, 0, 0, UI.dp(this, 9));
             row.addView(unit);
             TextView chip = chip(UI.statusShort(r.bpm), UI.statusColor(r.bpm), UI.statusBg(r.bpm));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-            clp.leftMargin = UI.dp(this, 10);
-            clp.bottomMargin = UI.dp(this, 10);
+            clp.bottomMargin = UI.dp(this, 11);
             row.addView(chip, clp);
             last.addView(row);
-            last.addView(UI.text(this, when(r.time) + " · " + r.state, 13.5f, UI.MUTE, false));
             int avg = Records.average(this, 7);
-            if (avg > 0) last.addView(UI.text(this, "최근 7일 평균 " + avg + "회/분", 14, UI.INK, false));
+            last.addView(UI.text(this, shortWhen(r.time) + (avg > 0 ? "  ·  7일 평균 " + avg + "회" : ""), 13.5f, UI.MUTE, false));
         }
         body.addView(last);
 
-        Button start = UI.bigButton(this, "측정 시작", UI.NAVY, 0xFFFFFFFF);
+        Button start = UI.bigButton(this, "👆  탭으로 재기", UI.NAVY, 0xFFFFFFFF);
         start.setOnClickListener(v -> showMeasure());
         body.addView(start);
-        Button video = UI.lightButton(this, "📷 영상으로 재기 (테스트)");
+        Button video = UI.lightButton(this, "📷  영상으로 재기 · 테스트");
         video.setOnClickListener(v -> startActivityForResult(new Intent(this, VideoActivity.class), 5));
         body.addView(video);
-        Button guide = UI.lightButton(this, "측정 방법 보기");
-        guide.setOnClickListener(v -> showGuide(false));
-        body.addView(guide);
+        TextView how = UI.text(this, "재는 법 보기", 14, UI.NAVY, true);
+        how.setGravity(Gravity.CENTER);
+        how.setPadding(0, UI.dp(this, 4), 0, UI.dp(this, 14));
+        how.setOnClickListener(v -> showGuide(false));
+        body.addView(how);
 
-        // 그래프
-        LinearLayout chart = UI.card(this);
-        chart.addView(UI.text(this, "최근 기록 (잘 때만)", 13, UI.MUTE, true));
-        ChartView cv = new ChartView(this);
-        cv.setData(all);
-        chart.addView(cv);
-        body.addView(chart);
-
-        // 기록 목록
         if (!all.isEmpty()) {
+            LinearLayout chart = UI.card(this);
+            ChartView cv = new ChartView(this);
+            cv.setData(all);
+            chart.addView(cv);
+            body.addView(chart);
+
             LinearLayout list = UI.card(this);
-            list.addView(UI.text(this, "기록  ·  길게 누르면 삭제", 13, UI.MUTE, true));
             List<Records.Rec> rev = new ArrayList<>(all);
             Collections.reverse(rev);
-            int shown = 0;
-            for (Records.Rec r : rev) {
-                if (shown++ >= 30) break;
+            int limit = showAll ? 60 : 5;
+            for (int i = 0; i < Math.min(limit, rev.size()); i++) {
+                Records.Rec r = rev.get(i);
                 LinearLayout row = new LinearLayout(this);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(0, UI.dp(this, 10), 0, UI.dp(this, 10));
+                row.setPadding(0, UI.dp(this, 9), 0, UI.dp(this, 9));
                 TextView dot = new TextView(this);
                 dot.setBackground(UI.round(UI.statusColor(r.bpm), 6, this));
                 row.addView(dot, new LinearLayout.LayoutParams(UI.dp(this, 10), UI.dp(this, 10)));
-                TextView w = UI.text(this, "  " + when(r.time) + (r.state.equals("자는 중") ? "" : " · " + r.state) + ("영상".equals(r.mode) ? " · 📷" : ""), 15, UI.INK, false);
-                row.addView(w, new LinearLayout.LayoutParams(0, -2, 1));
+                String tag = ("영상".equals(r.mode) ? "  📷" : "") + ("자는 중".equals(r.state) ? "" : "  깨어 있음");
+                row.addView(UI.text(this, "  " + shortWhen(r.time) + tag, 15, UI.INK, false), new LinearLayout.LayoutParams(0, -2, 1));
                 row.addView(UI.text(this, r.bpm + "회", 16, UI.statusColor(r.bpm), true));
                 final long t = r.time;
                 row.setOnLongClickListener(v -> {
                     new AlertDialog.Builder(this).setMessage("이 기록을 지울까요?")
-                            .setPositiveButton("삭제", (d, x) -> { Records.remove(this, t); showHome(); })
+                            .setPositiveButton("삭제", (d, x) -> { Records.remove(this, t); showBreath(); })
                             .setNegativeButton("취소", null).show();
                     return true;
                 });
                 list.addView(row);
             }
+            if (rev.size() > 5) {
+                TextView more = UI.text(this, showAll ? "접기 ▴" : "전체 보기 (" + rev.size() + ") ▾", 14, UI.NAVY, true);
+                more.setGravity(Gravity.CENTER);
+                more.setPadding(0, UI.dp(this, 8), 0, 0);
+                more.setOnClickListener(v -> { showAll = !showAll; showBreath(); });
+                list.addView(more);
+            }
             body.addView(list);
         }
-
-        body.addView(UI.text(this, "※ 멍냥체크는 집에서 기록을 돕는 앱이에요. 진단이나 치료를 대신하지 않으니, 걱정되는 점은 담당 수의사와 상의하세요.", 12, UI.MUTE, false));
+        body.addView(UI.more(this, "기록용 앱이에요", "진단이나 치료를 대신하지 않아요. 걱정되는 점은 담당 수의사와 상의하세요.\n기록을 길게 누르면 지울 수 있어요.", UI.MUTE));
     }
 
-    private void editPet() {
+    // ============================ 정보·병원 설정 ============================
+    private void editInfo(Runnable after) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        int p = UI.dp(this, 20);
-        box.setPadding(p, UI.dp(this, 8), p, 0);
-        EditText name = new EditText(this);
-        name.setInputType(InputType.TYPE_CLASS_TEXT);
-        name.setText(Records.petName(this));
-        name.setHint("이름");
+        int p = UI.dp(this, 22);
+        box.setPadding(p, UI.dp(this, 6), p, 0);
+        box.addView(UI.text(this, "아이 이름", 13, UI.MUTE, true));
+        EditText name = edit(Records.petName(this), "예: 초코");
         box.addView(name);
         RadioGroup g = new RadioGroup(this);
         g.setOrientation(LinearLayout.HORIZONTAL);
@@ -204,92 +272,91 @@ public class MainActivity extends Activity {
         g.addView(dog); g.addView(cat);
         g.check(Records.isCat(this) ? cat.getId() : dog.getId());
         box.addView(g);
+        TextView hl = UI.text(this, "\n다니는 병원 (선택)", 13, UI.MUTE, true);
+        box.addView(hl);
+        EditText hn = edit(Records.hospitalName(this), "병원 이름");
+        box.addView(hn);
+        String ch = Records.hospitalChannel(this);
+        EditText hc = edit(ch.isEmpty() ? "" : "pf.kakao.com/" + ch, "병원 카톡 채널 주소 (pf.kakao.com/...)");
+        box.addView(hc);
+        box.addView(UI.more(this, "채널 주소는 어디서?", "병원 카카오톡 채널에서 '공유 → 링크 복사'를 누르면 나와요. 넣어두면 '병원에 보내기'가 그 병원 대화방으로 바로 열려요. 비워두면 카톡에서 대화방을 직접 골라요.", UI.MUTE));
         new AlertDialog.Builder(this).setTitle("우리 아이 정보").setView(box)
                 .setPositiveButton("저장", (d, w) -> {
                     String s = name.getText().toString().trim();
                     if (!s.isEmpty()) Records.setPetName(this, s);
                     Records.setCat(this, g.getCheckedRadioButtonId() == cat.getId());
-                    showHome();
+                    Records.setHospital(this, hn.getText().toString(), hc.getText().toString());
+                    after.run();
                 })
                 .setNegativeButton("취소", null).show();
     }
 
-    // ============================ 가이드 ============================
+    private EditText edit(String v, String hint) {
+        EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_TEXT);
+        e.setText(v);
+        e.setHint(hint);
+        e.setTextSize(15);
+        return e;
+    }
+
+    // ============================ 재는 법 ============================
     private void showGuide(boolean first) {
         screen = Screen.GUIDE;
-        LinearLayout body = frame("수면 호흡수 재는 법", "1분이면 끝나요", null);
+        LinearLayout body = frame("재는 법", "1분이면 끝나요", null, true);
         String pet = Records.isCat(this) ? "고양이" : "강아지";
 
-        step(body, "1", "언제 재나요?",
-                "푹 잠들었을 때 재요.\n깨어 있을 때, 헥헥거릴 때, 꿈꾸며 움찔거릴 때는 재지 않아요.\n하루 한 번, 비슷한 시간대에 재면 비교하기 좋아요.", "😴");
-        step(body, "2", "어디를 보나요?",
-                pet + "가 옆으로 누워 잘 때 가슴과 배가 오르내리는 걸 봐요.\n불을 너무 밝게 켜거나 만지지 않아요.", "👀");
-        step(body, "3", "어떻게 세나요?",
-                "가슴이 한 번 올라갔다 내려오면 1번이에요.\n숨 쉴 때마다 화면을 톡 누르면, 시간과 계산은 앱이 해요.", "👆");
-        step(body, "4", "결과는 이렇게 봐요", null, "📊");
+        step(body, "😴", "푹 잠들었을 때",
+                "깨어 있을 때, 헥헥거릴 때, 꿈꾸며 움찔거릴 때는 재지 않아요. 하루 한 번 비슷한 시간에 재면 비교하기 좋아요.");
+        step(body, "👀", "가슴이 오르내리는 걸 봐요",
+                pet + "가 옆으로 누워 잘 때 가슴과 배를 봐요. 불을 너무 밝게 켜거나 만지지 않아요.");
+        step(body, "👆", "숨 쉴 때마다 톡",
+                "가슴이 한 번 올라갔다 내려오면 1번이에요. 시간 재기와 계산은 앱이 해요.");
+
         LinearLayout legend = UI.card(this);
-        legend(legend, UI.OK, "30회 이하", "정상 범위예요");
-        legend(legend, UI.WARN, "31 ~ 40회", "1시간 뒤 다시 재보세요");
-        legend(legend, UI.BAD, "40회 넘음", "다시 재도 높으면 병원에 연락하세요");
+        legend(legend, UI.OK, "30회 이하", "정상");
+        legend(legend, UI.WARN, "31~40회", "다시 재보기");
+        legend(legend, UI.BAD, "40회 넘음", "병원에 연락");
         body.addView(legend);
 
         LinearLayout em = UI.card(this);
         em.setBackground(UI.round(UI.BADBG, 16, this));
-        em.addView(UI.text(this, "🚨 이럴 땐 바로 병원으로", 16, UI.BAD, true));
-        em.addView(UI.text(this,
-                "· 숨쉬기 힘들어하거나 입을 벌리고 숨 쉴 때\n· 앉아서 목을 빼고 숨 쉴 때\n· 잇몸이나 혀가 파랗거나 하얗게 보일 때\n· 기침이 갑자기 심해지거나 쓰러질 때",
-                15, UI.INK, false));
+        em.addView(UI.more(this, "🚨  숨쉬기 힘들어하면 바로 병원",
+                "· 입을 벌리고 힘들게 숨 쉴 때\n· 앉아서 목을 빼고 숨 쉴 때\n· 잇몸·혀가 파랗거나 하얗게 보일 때\n· 기침이 갑자기 심해지거나 쓰러질 때", UI.BAD));
         body.addView(em);
 
-        Button ok = UI.bigButton(this, first ? "알겠어요, 시작하기" : "측정하러 가기", UI.NAVY, 0xFFFFFFFF);
-        ok.setOnClickListener(v -> { Records.setGuideSeen(this); if (first) showHome(); else showMeasure(); });
+        Button ok = UI.bigButton(this, first ? "시작하기" : "재러 가기", UI.NAVY, 0xFFFFFFFF);
+        ok.setOnClickListener(v -> { Records.setGuideSeen(this); if (first) showBreath(); else showMeasure(); });
         body.addView(ok);
-        if (!first) {
-            Button back = UI.lightButton(this, "처음으로");
-            back.setOnClickListener(v -> showHome());
-            body.addView(back);
-        }
     }
 
-    private void step(LinearLayout body, String n, String title, String desc, String emoji) {
+    private void step(LinearLayout body, String emoji, String title, String detail) {
         LinearLayout c = UI.card(this);
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView num = UI.text(this, n, 15, 0xFFFFFFFF, true);
-        num.setGravity(Gravity.CENTER);
-        num.setBackground(UI.round(UI.NAVY, 14, this));
-        top.addView(num, new LinearLayout.LayoutParams(UI.dp(this, 28), UI.dp(this, 28)));
-        TextView t = UI.text(this, "  " + title, 18, UI.INK, true);
-        top.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(UI.text(this, emoji, 24, UI.INK, false));
+        top.addView(UI.text(this, emoji + "  ", 24, UI.INK, false));
+        top.addView(UI.more(this, title, detail, UI.INK), new LinearLayout.LayoutParams(0, -2, 1));
+        ((TextView) ((LinearLayout) ((LinearLayout) top.getChildAt(1)).getChildAt(0)).getChildAt(0)).setTextSize(17);
         c.addView(top);
-        if (desc != null) {
-            TextView d = UI.text(this, desc, 15.5f, UI.INK, false);
-            d.setPadding(0, UI.dp(this, 8), 0, 0);
-            c.addView(d);
-        } else {
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
-            lp.bottomMargin = UI.dp(this, 6);
-        }
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) c.getLayoutParams();
+        lp.bottomMargin = UI.dp(this, 8);
         body.addView(c);
     }
 
     private void legend(LinearLayout card, int color, String range, String what) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, UI.dp(this, 6), 0, UI.dp(this, 6));
+        row.setPadding(0, UI.dp(this, 5), 0, UI.dp(this, 5));
         TextView dot = new TextView(this);
         dot.setBackground(UI.round(color, 7, this));
         row.addView(dot, new LinearLayout.LayoutParams(UI.dp(this, 14), UI.dp(this, 14)));
-        TextView r = UI.text(this, "  " + range, 16, color, true);
-        row.addView(r, new LinearLayout.LayoutParams(UI.dp(this, 110), -2));
-        row.addView(UI.text(this, what, 15, UI.INK, false));
+        row.addView(UI.text(this, "  " + range, 16, color, true), new LinearLayout.LayoutParams(UI.dp(this, 120), -2));
+        row.addView(UI.text(this, what, 16, UI.INK, false));
         card.addView(row);
     }
 
-    // ============================ 측정 ============================
-    private TextView mTime, mCount, mHint, mPadText;
-    private FrameLayout mPad;
+    // ============================ 탭 측정 ============================
+    private TextView mTime, mCount, mHint;
 
     private void showMeasure() {
         screen = Screen.MEASURE;
@@ -299,7 +366,7 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0F1B2D); // 밤에 재니까 어두운 화면
+        root.setBackgroundColor(0xFF0F1B2D);
         int p = UI.dp(this, 20);
         root.setPadding(p, p, p, p);
 
@@ -309,10 +376,9 @@ public class MainActivity extends Activity {
         cancel.setText("취소");
         cancel.setTextColor(0xFFC3D2EA);
         cancel.setBackground(null);
-        cancel.setOnClickListener(v -> { stopMeasure(); showHome(); });
+        cancel.setOnClickListener(v -> { stopMeasure(); showBreath(); });
         top.addView(cancel);
-        TextView sp = new TextView(this);
-        top.addView(sp, new LinearLayout.LayoutParams(0, 1, 1));
+        top.addView(new TextView(this), new LinearLayout.LayoutParams(0, 1, 1));
         Button dur = new Button(this);
         dur.setTextColor(0xFFFFFFFF);
         dur.setAllCaps(false);
@@ -324,7 +390,6 @@ public class MainActivity extends Activity {
             Records.setDuration(this, duration);
             dur.setText(duration + "초 ▾");
             mTime.setText(String.valueOf(duration));
-            mHint.setText(duration == 10 ? "10초는 빠르지만 덜 정확해요" : "첫 숨에 누르면 시작돼요");
         });
         top.addView(dur);
         root.addView(top);
@@ -332,36 +397,25 @@ public class MainActivity extends Activity {
         mTime = UI.text(this, String.valueOf(duration), 64, 0xFFFFFFFF, true);
         mTime.setGravity(Gravity.CENTER);
         root.addView(mTime);
-        TextView sec = UI.text(this, "초 남음", 14, 0xFFA9B8CF, false);
-        sec.setGravity(Gravity.CENTER);
-        root.addView(sec);
-
-        mCount = UI.text(this, "0번", 28, 0xFFC3D2EA, true);
+        mCount = UI.text(this, "0번", 26, 0xFFC3D2EA, true);
         mCount.setGravity(Gravity.CENTER);
-        mCount.setPadding(0, UI.dp(this, 10), 0, 0);
         root.addView(mCount);
-        mHint = UI.text(this, "첫 숨에 누르면 시작돼요", 15, 0xFFA9B8CF, false);
+        mHint = UI.text(this, "첫 숨에 누르면 시작", 14, 0xFFA9B8CF, false);
         mHint.setGravity(Gravity.CENTER);
         mHint.setPadding(0, UI.dp(this, 4), 0, UI.dp(this, 16));
         root.addView(mHint);
 
-        // 큰 탭 패드
-        mPad = new FrameLayout(this);
-        mPad.setBackground(UI.round(0xFF1E3A63, 28, this));
-        mPadText = UI.text(this, "숨 쉴 때마다\n톡!", 26, 0xFFFFFFFF, true);
-        mPadText.setGravity(Gravity.CENTER);
-        mPad.addView(mPadText, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
-        mPad.setOnTouchListener((v, e) -> {
+        FrameLayout pad = new FrameLayout(this);
+        pad.setBackground(UI.round(0xFF1E3A63, 28, this));
+        TextView pt = UI.text(this, "숨 쉴 때마다\n톡", 26, 0xFFFFFFFF, true);
+        pt.setGravity(Gravity.CENTER);
+        pad.addView(pt, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+        pad.setOnTouchListener((v, e) -> {
             if (e.getActionMasked() == MotionEvent.ACTION_DOWN) { onTap(); v.setAlpha(.75f); }
             else if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) v.setAlpha(1f);
             return true;
         });
-        root.addView(mPad, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        TextView foot = UI.text(this, "가슴이 올라갔다 내려오면 1번", 14, 0xFFA9B8CF, false);
-        foot.setGravity(Gravity.CENTER);
-        foot.setPadding(0, UI.dp(this, 12), 0, 0);
-        root.addView(foot);
+        root.addView(pad, new LinearLayout.LayoutParams(-1, 0, 1));
 
         applyInsets(root, null);
         setContentView(root);
@@ -370,17 +424,13 @@ public class MainActivity extends Activity {
 
     private void onTap() {
         long now = SystemClock.elapsedRealtime();
-        if (!running) {
-            running = true;
-            startAt = now;
-            h.post(tick);
-        }
+        if (!running) { running = true; startAt = now; h.post(tick); }
         if (now - startAt > duration * 1000L) return;
         taps.add(now);
         buzz();
         mCount.setText(taps.size() + "번");
         int est = estimate();
-        mHint.setText(est > 0 ? "지금 속도면 약 " + est + "회/분" : "좋아요, 계속 눌러주세요");
+        mHint.setText(est > 0 ? "약 " + est + "회/분" : " ");
     }
 
     private final Runnable tick = new Runnable() {
@@ -399,16 +449,13 @@ public class MainActivity extends Activity {
         getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
-    /** 탭 간격으로 분당 호흡수 추정 (3번 이상 눌렀을 때) */
     private int estimate() {
         int n = taps.size();
         if (n < 3) return -1;
         double span = (taps.get(n - 1) - taps.get(0)) / 1000.0;
-        if (span <= 0) return -1;
-        return (int) Math.round((n - 1) * 60.0 / span);
+        return span <= 0 ? -1 : (int) Math.round((n - 1) * 60.0 / span);
     }
 
-    /** 간격이 들쭉날쭉한지(변동계수) */
     private boolean irregular() {
         int n = taps.size();
         if (n < 5) return false;
@@ -426,16 +473,13 @@ public class MainActivity extends Activity {
         buzzLong();
         int n = taps.size();
         if (n < 3) {
-            new AlertDialog.Builder(this).setMessage("숨을 " + n + "번만 눌렀어요. 다시 재볼까요?")
+            new AlertDialog.Builder(this).setMessage(n + "번만 눌렀어요. 다시 잴까요?")
                     .setPositiveButton("다시 재기", (d, w) -> showMeasure())
-                    .setNegativeButton("처음으로", (d, w) -> showHome())
+                    .setNegativeButton("나가기", (d, w) -> showBreath())
                     .setCancelable(false).show();
             return;
         }
-        // 측정 시간 전체 기준(n × 60/시간)과 간격 기준 중, 간격 기준을 사용
-        // (첫 탭에 시작하므로 간격 기준이 시작·끝 자투리 영향을 덜 받음)
-        int bpm = estimate();
-        showResult(bpm, n, irregular(), "탭", duration);
+        showResult(estimate(), n, irregular(), "탭", duration);
     }
 
     private void buzz() {
@@ -451,8 +495,8 @@ public class MainActivity extends Activity {
     // ============================ 결과 ============================
     private void showResult(int bpm, int n, boolean irregular, String mode, int seconds) {
         screen = Screen.RESULT;
-        LinearLayout body = frame("측정 결과", Records.petName(this) + " · " + when(System.currentTimeMillis())
-                + ("영상".equals(mode) ? " · 영상(테스트)" : ""), null);
+        LinearLayout body = frame("결과", Records.petName(this) + " · " + shortWhen(System.currentTimeMillis())
+                + ("영상".equals(mode) ? " · 📷" : ""), null, true);
 
         LinearLayout big = UI.card(this);
         big.setBackground(UI.round(UI.statusBg(bpm), 16, this));
@@ -460,39 +504,36 @@ public class MainActivity extends Activity {
         TextView num = UI.text(this, String.valueOf(bpm), 72, UI.statusColor(bpm), true);
         num.setGravity(Gravity.CENTER);
         big.addView(num);
-        TextView unit = UI.text(this, "회 / 분", 16, UI.MUTE, false);
+        TextView unit = UI.text(this, "회 / 분  ·  " + UI.statusShort(bpm), 16, UI.statusColor(bpm), true);
         unit.setGravity(Gravity.CENTER);
         big.addView(unit);
-        TextView msg = UI.text(this, UI.statusLong(bpm), 17, UI.INK, true);
-        msg.setGravity(Gravity.CENTER);
-        msg.setPadding(0, UI.dp(this, 12), 0, 0);
-        big.addView(msg);
+        if (UI.level(bpm) > 0) {
+            TextView msg = UI.text(this, UI.level(bpm) == 1 ? "1시간 뒤 한 번 더 재보세요" : "다시 재도 높으면 병원에 연락하세요", 15, UI.INK, false);
+            msg.setGravity(Gravity.CENTER);
+            msg.setPadding(0, UI.dp(this, 8), 0, 0);
+            big.addView(msg);
+        }
         body.addView(big);
 
         if (irregular) {
             LinearLayout w = UI.card(this);
-            w.addView(UI.text(this, "⚠ 누른 간격이 고르지 않았어요", 15, UI.WARN, true));
-            w.addView(UI.text(this, "깨어 있거나 꿈꾸는 중이었을 수 있어요. 푹 잠들었을 때 한 번 더 재보면 더 정확해요.", 14, UI.INK, false));
+            w.addView(UI.more(this, "⚠  간격이 고르지 않았어요", "깨어 있거나 꿈꾸는 중이었을 수 있어요. 푹 잠들었을 때 한 번 더 재면 더 정확해요.", UI.WARN));
             body.addView(w);
         }
 
-        LinearLayout st = UI.card(this);
-        st.addView(UI.text(this, "재는 동안 아이는", 13, UI.MUTE, true));
         RadioGroup g = new RadioGroup(this);
         g.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton sleep = new RadioButton(this); sleep.setText("자는 중"); sleep.setId(View.generateViewId()); sleep.setTextSize(16);
-        RadioButton rest = new RadioButton(this); rest.setText("쉬는 중 (깨어 있음)"); rest.setId(View.generateViewId()); rest.setTextSize(16);
+        g.setGravity(Gravity.CENTER);
+        RadioButton sleep = new RadioButton(this); sleep.setText("자는 중"); sleep.setId(View.generateViewId()); sleep.setTextSize(15);
+        RadioButton rest = new RadioButton(this); rest.setText("깨어 있음"); rest.setId(View.generateViewId()); rest.setTextSize(15);
         g.addView(sleep); g.addView(rest);
         g.check(sleep.getId());
-        st.addView(g);
-        body.addView(st);
+        g.setPadding(0, 0, 0, UI.dp(this, 10));
+        body.addView(g);
 
         final Records.Rec rec = new Records.Rec();
         rec.time = System.currentTimeMillis();
-        rec.bpm = bpm;
-        rec.taps = n;
-        rec.seconds = seconds;
-        rec.mode = mode;
+        rec.bpm = bpm; rec.taps = n; rec.seconds = seconds; rec.mode = mode;
         final boolean[] saved = {false};
         Runnable save = () -> {
             rec.state = g.getCheckedRadioButtonId() == sleep.getId() ? "자는 중" : "쉬는 중";
@@ -500,30 +541,20 @@ public class MainActivity extends Activity {
         };
 
         Button ok = UI.bigButton(this, "저장", UI.NAVY, 0xFFFFFFFF);
-        ok.setOnClickListener(v -> { save.run(); showHome(); });
+        ok.setOnClickListener(v -> { save.run(); showBreath(); });
         body.addView(ok);
-
-        Button share = UI.lightButton(this, "저장하고 보내기 (카톡 등)");
-        share.setOnClickListener(v -> { save.run(); share(rec); });
-        body.addView(share);
-
-        Button again = UI.lightButton(this, "저장 안 하고 다시 재기");
+        String hn = Records.hospitalName(this);
+        Button send = UI.bigButton(this, "💬  " + (hn.isEmpty() ? "병원" : hn) + "에 보내기", 0xFFFEE500, 0xFF191919);
+        send.setOnClickListener(v -> { save.run(); sendToHospital(rec); });
+        body.addView(send);
+        TextView again = UI.text(this, "저장 안 하고 다시 재기", 14, UI.MUTE, true);
+        again.setGravity(Gravity.CENTER);
+        again.setPadding(0, UI.dp(this, 8), 0, 0);
         again.setOnClickListener(v -> {
             if ("영상".equals(mode)) startActivityForResult(new Intent(this, VideoActivity.class), 5);
             else showMeasure();
         });
         body.addView(again);
-    }
-
-    private void share(Records.Rec r) {
-        int avg = Records.average(this, 7);
-        StringBuilder s = new StringBuilder();
-        s.append("[멍냥체크] ").append(Records.petName(this)).append(" 수면 호흡수\n")
-                .append(r.bpm).append("회/분 (").append(UI.statusShort(r.bpm)).append(")\n")
-                .append(when(r.time)).append(" · ").append(r.state).append(" · ").append(r.seconds).append("초 ").append("영상".equals(r.mode) ? "영상 측정(테스트)" : "측정").append("\n");
-        if (avg > 0) s.append("최근 7일 평균(잘 때): ").append(avg).append("회/분\n");
-        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, s.toString().trim());
-        startActivity(Intent.createChooser(i, "보낼 곳 선택"));
     }
 
     @Override
@@ -535,10 +566,47 @@ public class MainActivity extends Activity {
             int bpm = data.getIntExtra(VideoActivity.EX_BPM, -1);
             if (bpm > 0) showResult(bpm, data.getIntExtra(VideoActivity.EX_PEAKS, 0), false, "영상",
                     data.getIntExtra(VideoActivity.EX_SEC, 30));
-        } else if (code == VideoActivity.RESULT_TAP) {
-            showMeasure();
-        } else {
-            showHome();
+        } else if (code == VideoActivity.RESULT_TAP) showMeasure();
+        else showBreath();
+    }
+
+    // ============================ 병원에 보내기 ============================
+    private String message(Records.Rec r) {
+        int avg = Records.average(this, 7);
+        StringBuilder s = new StringBuilder();
+        s.append("[멍냥체크] ").append(Records.petName(this)).append(" 수면 호흡수\n")
+                .append(r.bpm).append("회/분 (").append(UI.statusShort(r.bpm)).append(")\n")
+                .append(longWhen(r.time)).append(" · ").append("자는 중".equals(r.state) ? "자는 중" : "깨어 있음")
+                .append(" · ").append(r.seconds).append("초").append("영상".equals(r.mode) ? " 영상측정" : "").append("\n");
+        if (avg > 0) s.append("최근 7일 평균: ").append(avg).append("회/분");
+        return s.toString().trim();
+    }
+
+    /**
+     * 1) 병원 카톡 채널을 넣어뒀으면: 문구 복사 → 그 병원 채널 대화방 바로 열기 (붙여넣기 후 전송)
+     * 2) 아니면: 카카오톡으로 바로 넘겨서 대화방만 고르면 보내기 직전 화면
+     * (카카오 정책상 다른 앱이 특정 대화방에 글을 미리 써 넣을 수는 없음)
+     */
+    private void sendToHospital(Records.Rec r) {
+        String text = message(r);
+        String ch = Records.hospitalChannel(this);
+        if (!ch.isEmpty()) {
+            ClipboardManager cm = getSystemService(ClipboardManager.class);
+            cm.setPrimaryClip(ClipData.newPlainText("멍냥체크", text));
+            Toast.makeText(this, "문구를 복사했어요. 입력창을 길게 눌러 붙여넣기만 하세요", Toast.LENGTH_LONG).show();
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("kakaoplus://plusfriend/chat/" + ch)));
+            } catch (ActivityNotFoundException e) {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://pf.kakao.com/" + ch + "/chat")));
+            }
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text);
+        try {
+            startActivity(new Intent(i).setPackage("com.kakao.talk"));
+            Toast.makeText(this, "병원 대화방을 고르면 돼요", Toast.LENGTH_SHORT).show();
+        } catch (ActivityNotFoundException e) {
+            startActivity(Intent.createChooser(i, "보낼 곳"));
         }
     }
 
@@ -550,7 +618,11 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private static String when(long t) {
+    private static String shortWhen(long t) {
+        return new SimpleDateFormat("M/d a h:mm", Locale.KOREA).format(new Date(t));
+    }
+
+    private static String longWhen(long t) {
         return new SimpleDateFormat("M월 d일 (E) a h:mm", Locale.KOREA).format(new Date(t));
     }
 }

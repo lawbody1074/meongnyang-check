@@ -77,6 +77,31 @@ public final class UI {
         return b;
     }
 
+    /** 짧은 글 + "자세히 ▾" 누르면 긴 설명이 펼쳐짐 */
+    public static LinearLayout more(Context c, String shortText, String detail, int color) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = new LinearLayout(c);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView s = text(c, shortText, 15, color, false);
+        row.addView(s, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView btn = text(c, "자세히 ▾", 13, NAVY, true);
+        btn.setPadding(dp(c, 10), dp(c, 6), 0, dp(c, 6));
+        row.addView(btn);
+        box.addView(row);
+        TextView d = text(c, detail, 14, MUTE, false);
+        d.setVisibility(android.view.View.GONE);
+        d.setPadding(0, dp(c, 4), 0, 0);
+        box.addView(d);
+        android.view.View.OnClickListener t = v -> {
+            boolean open = d.getVisibility() == android.view.View.VISIBLE;
+            d.setVisibility(open ? android.view.View.GONE : android.view.View.VISIBLE);
+            btn.setText(open ? "자세히 ▾" : "접기 ▴");
+        };
+        row.setOnClickListener(t);
+        return box;
+    }
+
     public static Button lightButton(Context c, String s) {
         Button b = bigButton(c, s, CARD, NAVY);
         GradientDrawable g = round(CARD, 14, c);

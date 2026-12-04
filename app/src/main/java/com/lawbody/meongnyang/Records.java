@@ -89,6 +89,13 @@ public final class Records {
     public static void setVideoDuration(Context c, int v) { p(c).edit().putInt("vdur", v).apply(); }
     public static boolean videoNoticeSeen(Context c) { return p(c).getBoolean("vnote", false); }
     public static void setVideoNoticeSeen(Context c) { p(c).edit().putBoolean("vnote", true).apply(); }
+    /** 병원 카카오톡 채널 ID (예: _xAbCd) · 없으면 "" */
+    public static String hospitalChannel(Context c) { return p(c).getString("hch", ""); }
+    public static String hospitalName(Context c) { return p(c).getString("hname", ""); }
+    public static void setHospital(Context c, String name, String channelInput) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("_[A-Za-z0-9]+").matcher(channelInput == null ? "" : channelInput);
+        p(c).edit().putString("hname", name == null ? "" : name.trim()).putString("hch", m.find() ? m.group() : "").apply();
+    }
     public static boolean guideSeen(Context c) { return p(c).getBoolean("guide", false); }
     public static void setGuideSeen(Context c) { p(c).edit().putBoolean("guide", true).apply(); }
 }

@@ -19,14 +19,34 @@ public final class Breath {
         public String note = "";
     }
 
-    /** t: 초, sig[k][i]: k번째 신호의 i번째 값 */
+    /**
+     * t: 초, sig[k][i]: k번째 신호의 i번째 값.
+     * 신호 하나하나 + 여러 신호를 합친 "주성분"(같이 움직이는 성분)까지 계산해서 가장 믿을 만한 것을 고름.
+     */
     public static Result analyze(double[] t, double[][] sig) {
+        // 처음 0.8초는 초점·밝기가 자리 잡는 시간이라 버림
+        int skip = 0;
+        while (skip < t.length && t[skip] - t[0] < 0.8) skip++;
+        if (t.length - skip >= 10) {
+            t = java.util.Arrays.copyOfRange(t, skip, t.length);
+            double[][] s2 = new double[sig.length][];
+            for (int k = 0; k < sig.length; k++) s2[k] = java.util.Arrays.copyOfRange(sig[k], skip, sig[k].length);
+            sig = s2;
+        }
         Result best = null;
         for (int k = 0; k < sig.length; k++) {
             Result r = analyzeOne(t, sig[k]);
             if (r != null) {
                 r.signalIndex = k;
                 if (best == null || r.confidence > best.confidence) best = r;
+            }
+        }
+        double[][] pc = principal(t, sig);
+        if (pc != null) {
+            Result r = analyzeOne(pc[0], pc[1]);
+            if (r != null) {
+                r.signalIndex = -2; // 합친 신호
+                if (best == null || r.confidence > best.confidence - 0.02) best = r; // 비슷하면 합친 쪽이 더 안정적
             }
         }
         if (best == null) {
@@ -68,6 +88,7 @@ public final class Breath {
         sd = Math.sqrt(sd / n);
         if (sd < 1e-9) return null;
         for (int i = 0; i < n; i++) x[i] /= sd;
+        clip(x);
 
         // 4) 자기상관: 주기 0.6초(100회/분) ~ min(6초, 길이/2)
         int lo = (int) Math.round(0.6 * FS);
@@ -129,8 +150,100 @@ public final class Breath {
         return res;
     }
 
+    /** 여러 신호에서 함께 움직이는 성분(첫 번째 주성분) 뽑기. 반환: {균일 시간, 신호} */
+    static double[][] principal(double[] t, double[][] sig) {
+        int n0 = t.length;
+        if (n0 < 10 || sig.length < 2) return null;
+        double dur = t[n0 - 1] - t[0];
+        if (dur < 6) return null;
+        int n = (int) Math.floor(dur * FS) + 1;
+        double[] tu = new double[n];
+        for (int i = 0; i < n; i++) tu[i] = t[0] + i / FS;
+        java.util.List<double[]> rows = new java.util.ArrayList<>();
+        for (double[] s : sig) {
+            double[] x = new double[n];
+            int j = 0;
+            for (int i = 0; i < n; i++) {
+                while (j < n0 - 2 && t[j + 1] < tu[i]) j++;
+                double a = t[j], b = t[j + 1];
+                double w = b > a ? Math.max(0, Math.min(1, (tu[i] - a) / (b - a))) : 0;
+                x[i] = s[j] * (1 - w) + s[j + 1] * w;
+            }
+            x = minus(x, movingAvg(x, (int) Math.round(4 * FS)));
+            double sd = 0;
+            for (double v : x) sd += v * v;
+            sd = Math.sqrt(sd / n);
+            if (sd < 1e-9) continue;
+            for (int i = 0; i < n; i++) x[i] /= sd;
+            clip(x);
+            rows.add(x);
+        }
+        // 숨 주기가 잘 보이는 신호만 골라서 합치기 (잡음 신호가 섞이면 흐려짐)
+        if (rows.size() > 4) {
+            int lo = (int) Math.round(0.6 * FS), hi = (int) Math.min(Math.round(6 * FS), n / 2);
+            double[] sc = new double[rows.size()];
+            for (int q = 0; q < rows.size(); q++) {
+                double[] x = movingAvg(rows.get(q), Math.max(1, (int) Math.round(0.3 * FS)));
+                double best = -1;
+                for (int l = lo; l <= hi; l++) {
+                    double num = 0, a2 = 0, b2 = 0;
+                    for (int i = 0; i + l < n; i++) { num += x[i] * x[i + l]; a2 += x[i] * x[i]; b2 += x[i + l] * x[i + l]; }
+                    best = Math.max(best, num / Math.sqrt(a2 * b2 + 1e-12));
+                }
+                sc[q] = best;
+            }
+            double[] sorted = sc.clone();
+            java.util.Arrays.sort(sorted);
+            double cut = sorted[(int) (sorted.length * 0.7)];
+            java.util.List<double[]> keep = new java.util.ArrayList<>();
+            for (int q = 0; q < rows.size(); q++) if (sc[q] >= cut) keep.add(rows.get(q));
+            if (keep.size() >= 2) rows = keep;
+        }
+        int k = rows.size();
+        if (k < 2) return null;
+        double[][] C = new double[k][k];
+        for (int a = 0; a < k; a++)
+            for (int b = a; b < k; b++) {
+                double s = 0;
+                double[] xa = rows.get(a), xb = rows.get(b);
+                for (int i = 0; i < n; i++) s += xa[i] * xb[i];
+                C[a][b] = C[b][a] = s / n;
+            }
+        double[] v = new double[k];
+        java.util.Arrays.fill(v, 1 / Math.sqrt(k));
+        for (int it = 0; it < 60; it++) {
+            double[] nv = new double[k];
+            for (int a = 0; a < k; a++) for (int b = 0; b < k; b++) nv[a] += C[a][b] * v[b];
+            double norm = 0;
+            for (double x : nv) norm += x * x;
+            norm = Math.sqrt(norm);
+            if (norm < 1e-12) return null;
+            for (int a = 0; a < k; a++) v[a] = nv[a] / norm;
+        }
+        double[] pc = new double[n];
+        for (int a = 0; a < k; a++) {
+            double[] x = rows.get(a);
+            for (int i = 0; i < n; i++) pc[i] += v[a] * x[i];
+        }
+        return new double[][]{tu, pc};
+    }
+
     public static String confidenceText(double c) {
         return c >= 0.6 ? "높음" : c >= 0.4 ? "보통" : "낮음";
+    }
+
+    /** 움찔·뒤척임처럼 갑자기 튄 값을 ±2배 표준편차로 잘라냄 (두 번 반복) */
+    static void clip(double[] x) {
+        for (int rep = 0; rep < 2; rep++) {
+            double m = 0, sd = 0;
+            for (double v : x) m += v;
+            m /= x.length;
+            for (double v : x) sd += (v - m) * (v - m);
+            sd = Math.sqrt(sd / x.length);
+            if (sd < 1e-12) return;
+            double lim = 2.0 * sd;
+            for (int i = 0; i < x.length; i++) x[i] = Math.max(m - lim, Math.min(m + lim, x[i])) - m;
+        }
     }
 
     static double[] movingAvg(double[] x, int w) {

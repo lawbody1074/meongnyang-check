@@ -14,6 +14,20 @@ android {
         versionName '0.3'
     }
 
+    // 테스트용 고정 서명 (빌드마다 열쇠가 바뀌면 폰에서 업데이트 설치가 안 됨)
+    signingConfigs {
+        fixed {
+            storeFile file('test.keystore')
+            storePassword 'android'
+            keyAlias 'meongnyang-check'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        debug { signingConfig signingConfigs.fixed }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17

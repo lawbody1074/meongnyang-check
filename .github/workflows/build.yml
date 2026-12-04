@@ -1,0 +1,44 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - run: gradle assembleDebug --no-daemon
+
+      # 폰에서 바로 받을 수 있게 Releases에 올림 (항상 최신 하나만 유지)
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk meongnyang-check.apk
+          gh release delete latest --cleanup-tag -y || true
+          gh release create latest meongnyang-check.apk --title "멍냥체크 최신 버전" --notes "커밋 ${GITHUB_SHA::7}"
+
+      # apk 브랜치에도 보관
+      - name: Push to apk branch
+        run: |
+          mkdir out && cp meongnyang-check.apk out/
+          cd out
+          git init -q -b apk
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add meongnyang-check.apk
+          git commit -qm "APK ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" apk

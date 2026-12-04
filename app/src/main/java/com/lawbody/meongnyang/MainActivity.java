@@ -357,6 +357,7 @@ public class MainActivity extends Activity {
 
     // ============================ 탭 측정 ============================
     private TextView mTime, mCount, mHint;
+    private BreathPet mPet;
 
     private void showMeasure() {
         screen = Screen.MEASURE;
@@ -402,8 +403,12 @@ public class MainActivity extends Activity {
         root.addView(mCount);
         mHint = UI.text(this, "첫 숨에 누르면 시작", 14, 0xFFA9B8CF, false);
         mHint.setGravity(Gravity.CENTER);
-        mHint.setPadding(0, UI.dp(this, 4), 0, UI.dp(this, 16));
+        mHint.setPadding(0, UI.dp(this, 2), 0, UI.dp(this, 4));
         root.addView(mHint);
+        mPet = new BreathPet(this, Records.isCat(this));
+        root.addView(mPet);
+        TextView sp = new TextView(this);
+        root.addView(sp, new LinearLayout.LayoutParams(1, UI.dp(this, 10)));
 
         FrameLayout pad = new FrameLayout(this);
         pad.setBackground(UI.round(0xFF1E3A63, 28, this));
@@ -428,6 +433,7 @@ public class MainActivity extends Activity {
         if (now - startAt > duration * 1000L) return;
         taps.add(now);
         buzz();
+        mPet.breathe();
         mCount.setText(taps.size() + "번");
         int est = estimate();
         mHint.setText(est > 0 ? "약 " + est + "회/분" : " ");

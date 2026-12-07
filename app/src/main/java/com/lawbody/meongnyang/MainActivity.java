@@ -17,6 +17,7 @@ import android.os.Vibrator;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -35,6 +36,17 @@ import java.util.List;
  * 진동·저장·카톡 보내기·화면 켜두기는 window.Android 로 웹에 제공.
  */
 public class MainActivity extends Activity {
+    private ValueCallback<Uri[]> fileCb;
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 9 && fileCb != null) {
+            Uri u = (res == RESULT_OK && data != null) ? data.getData() : null;
+            fileCb.onReceiveValue(u != null ? new Uri[]{u} : null);
+            fileCb = null;
+        }
+    }
 
     static final String REMOTE = "https://lawbody1074.github.io/meongnyang-web/";
     static final String LOCAL = "file:///android_asset/web/index.html";
@@ -75,6 +87,19 @@ public class MainActivity extends Activity {
                         requestPermissions(new String[]{Manifest.permission.CAMERA}, 7);
                     }
                 });
+            }
+
+            // 사진 고르기 (<input type=file>): 우리 아이 사진
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                if (fileCb != null) fileCb.onReceiveValue(null);
+                fileCb = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                i.addCategory(Intent.CATEGORY_OPENABLE);
+                i.setType("image/*");
+                try { startActivityForResult(Intent.createChooser(i, "사진 고르기"), 9); }
+                catch (ActivityNotFoundException e) { fileCb = null; return false; }
+                return true;
             }
         });
         // 화면 끝까지 그리기: 상태바·내비바 높이는 웹이 Android.insets()로 받아서 여백을 줌

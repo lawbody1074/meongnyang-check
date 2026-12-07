@@ -61,6 +61,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        launchFeat = getIntent() != null ? getIntent().getStringExtra("feat") : null;
         getWindow().setStatusBarColor(0xFFE9694A);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#FFF5EE"));
@@ -170,7 +171,29 @@ public class MainActivity extends Activity {
     SharedPreferences prefs() { return getSharedPreferences("jamsum", MODE_PRIVATE); }
 
     /** 웹에서 window.Android.xxx() 로 부르는 기능들 */
+    private volatile String launchFeat = null;
+
+    @Override
+    protected void onNewIntent(Intent it) {
+        super.onNewIntent(it);
+        String f = it.getStringExtra("feat");
+        if (f != null && web != null) web.evaluateJavascript("window.__mncOpen&&window.__mncOpen('" + f.replaceAll("[^a-z]", "") + "')", null);
+    }
+
     class Bridge {
+        /** 알림 눌러서 열었을 때 어느 기능인지 (한 번만) */
+        @JavascriptInterface
+        public String takeLaunch() { String f = launchFeat; launchFeat = null; return f == null ? "" : f; }
+
+        /** 재는 시간 알림 목록 저장·예약 */
+        @JavascriptInterface
+        public void setAlarms(String json) {
+            Alarms.save(MainActivity.this, json);
+            if (android.os.Build.VERSION.SDK_INT >= 33 && !json.equals("[]")
+                && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != PackageManager.PERMISSION_GRANTED)
+                runOnUiThread(() -> requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 11));
+        }
+
         @JavascriptInterface
         public String load() {
             String w = prefs().getString("web", null);

@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private boolean triedLocal;
     private volatile int insetTop = -1, insetBottom = 0;
     private int lastIme = 0;
+    private volatile boolean pageReady = false;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -74,6 +75,9 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(true);
         web.addJavascriptInterface(new Bridge(), "Android");
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView v, String url) { pageReady = true; }
+
             @Override
             public void onReceivedError(WebView v, WebResourceRequest req, WebResourceError err) {
                 if (req.isForMainFrame() && !triedLocal) { triedLocal = true; v.loadUrl(LOCAL); }
@@ -127,6 +131,21 @@ public class MainActivity extends Activity {
             return v.onApplyWindowInsets(in);
         });
         setContentView(web);
+        // 시작 화면(아이콘)을 최소 0.7초는 보여주고, 웹 화면이 다 뜨면 넘어감 (최대 2.5초)
+        final long t0 = android.os.SystemClock.uptimeMillis();
+        final android.view.View content = findViewById(android.R.id.content);
+        content.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                long e = android.os.SystemClock.uptimeMillis() - t0;
+                if ((pageReady && e >= 700) || e >= 2500) {
+                    content.getViewTreeObserver().removeOnPreDrawListener(this);
+                    return true;
+                }
+                content.postDelayed(content::invalidate, 50);
+                return false;
+            }
+        });
         registerBack();
         web.loadUrl(REMOTE + "?v=" + System.currentTimeMillis());
     }

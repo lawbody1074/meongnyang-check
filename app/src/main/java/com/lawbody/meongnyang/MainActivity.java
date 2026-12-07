@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         launchFeat = getIntent() != null ? getIntent().getStringExtra("feat") : null;
+        sharedText = sharedFrom(getIntent());
         getWindow().setStatusBarColor(0xFFE9694A);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#FFF5EE"));
@@ -169,16 +170,47 @@ public class MainActivity extends Activity {
     SharedPreferences prefs() { return getSharedPreferences("jamsum", MODE_PRIVATE); }
 
     /** 웹에서 window.Android.xxx() 로 부르는 기능들 */
-    private volatile String launchFeat = null;
+    private volatile String launchFeat = null, sharedText = null;
+
+    static String sharedFrom(Intent it) {
+        if (it == null || !Intent.ACTION_SEND.equals(it.getAction())) return null;
+        String t = it.getStringExtra(Intent.EXTRA_TEXT);
+        String sub = it.getStringExtra(Intent.EXTRA_SUBJECT);
+        return t == null ? null : (sub != null ? sub + "\n" : "") + t;
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.evaluateJavascript("window.__mncResume&&window.__mncResume()", null);
+    }
 
     @Override
     protected void onNewIntent(Intent it) {
         super.onNewIntent(it);
+        String sh = sharedFrom(it);
+        if (sh != null && web != null) { sharedText = sh; web.evaluateJavascript("window.__mncShared&&window.__mncShared()", null); }
         String f = it.getStringExtra("feat");
         if (f != null && web != null) web.evaluateJavascript("window.__mncOpen&&window.__mncOpen('" + f.replaceAll("[^a-z]", "") + "')", null);
     }
 
     class Bridge {
+        /** 다른 앱에서 공유받은 글 (한 번만) */
+        @JavascriptInterface
+        public String takeShared() { String t = sharedText; sharedText = null; return t == null ? "" : t; }
+
+        /** 복사해 둔 글 (병원 카톡 링크 찾기용) */
+        @JavascriptInterface
+        public String readClip() {
+            try {
+                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                ClipData c = cm.getPrimaryClip();
+                if (c == null || c.getItemCount() == 0) return "";
+                CharSequence t = c.getItemAt(0).coerceToText(MainActivity.this);
+                return t == null ? "" : t.toString();
+            } catch (Exception e) { return ""; }
+        }
+
         /** 알림 눌러서 열었을 때 어느 기능인지 (한 번만) */
         @JavascriptInterface
         public String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; } }

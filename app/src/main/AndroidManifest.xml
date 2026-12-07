@@ -30,6 +30,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 카톡 등에서 '공유 → 멍냥체크'로 병원 채널 주소 받기 -->
+            <intent-filter android:label="병원 카톡 연결">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
         <receiver android:name=".Alarms" android:exported="false">
             <intent-filter>

@@ -4,4 +4,7 @@
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/splash_bg</item>
     </style>
+    <style name="AppTheme.Day" parent="AppTheme">
+        <item name="android:windowBackground">@color/splash_day</item>
+    </style>
 </resources>

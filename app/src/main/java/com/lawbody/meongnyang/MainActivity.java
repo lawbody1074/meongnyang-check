@@ -59,6 +59,16 @@ public class MainActivity extends Activity {
     private volatile boolean pageReady = false;
     private android.view.View cover;
 
+    static boolean isDay() { int h = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY); return h >= 6 && h < 18; }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // 다음에 켤 때 폰 기본 시작 화면 색을 지금 시간 기준으로 미리 정해 둠 (안드로이드 13 이상)
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            try { getSplashScreen().setSplashScreenTheme(isDay() ? R.style.AppTheme_Day : R.style.AppTheme); } catch (Exception ignored) {}
+    }
+
     void dropCover() {
         runOnUiThread(() -> {
             if (cover == null) return;
@@ -139,12 +149,13 @@ public class MainActivity extends Activity {
             }
             return v.onApplyWindowInsets(in);
         });
-        web.setBackgroundColor(0xFF2A1C18);
+        final int startBg = isDay() ? 0xFFBFE3F2 : 0xFF2A1C18;   // 낮엔 하늘색, 밤엔 밤색
+        web.setBackgroundColor(startBg);
         // 웹 위에 밤색 가림막을 덮어두고, 웹이 시작 화면을 다 그렸다고 알려주면(ready) 걷어냄 → 중간 번쩍임 없음
         android.widget.FrameLayout root = new android.widget.FrameLayout(this);
         root.addView(web);
         cover = new android.view.View(this);
-        cover.setBackgroundColor(0xFF2A1C18);
+        cover.setBackgroundColor(startBg);
         root.addView(cover);
         setContentView(root);
         cover.postDelayed(this::dropCover, 3000);   // 혹시 신호가 안 와도 3초 뒤엔 걷음

@@ -105,27 +105,25 @@ public class MainActivity extends Activity {
             }
         });
         // 화면 끝까지 그리기: 상태바·내비바 높이는 웹이 Android.insets()로 받아서 여백을 줌
-        web.setOnApplyWindowInsetsListener((v, in) -> {
+        // 화면 끝까지 그리기 + 키보드 높이: 창 전체(decor)에서 받아 웹에 알려줌 → 웹이 입력창을 키보드 위로 올림
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((v, in) -> {
             float dp = getResources().getDisplayMetrics().density;
             int ime = 0;
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = in.getInsets(android.view.WindowInsets.Type.systemBars());
-                ime = in.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                ime = Math.max(0, in.getInsets(android.view.WindowInsets.Type.ime()).bottom - bars.bottom);
                 insetTop = Math.round(bars.top / dp);
                 insetBottom = Math.round(bars.bottom / dp);
             } else {
                 insetTop = Math.round(in.getSystemWindowInsetTop() / dp);
                 insetBottom = Math.round(in.getStableInsetBottom() / dp);
             }
-            // 키보드가 뜨면 웹 화면을 키보드 위까지만 쓰게 줄임 (입력칸이 가려지지 않게)
-            android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
-            if (lp instanceof android.view.ViewGroup.MarginLayoutParams) {
-                android.view.ViewGroup.MarginLayoutParams m = (android.view.ViewGroup.MarginLayoutParams) lp;
-                if (m.bottomMargin != ime) { m.bottomMargin = ime; v.setLayoutParams(m); }
-            }
             int imeDp = Math.round(ime / dp);
-            if (imeDp != lastIme) { lastIme = imeDp; web.evaluateJavascript("window.__mncIme&&window.__mncIme(" + imeDp + ")", null); }
-            return in;
+            if (imeDp != lastIme && web != null) {
+                lastIme = imeDp;
+                web.evaluateJavascript("window.__mncIme&&window.__mncIme(" + imeDp + "," + insetBottom + ")", null);
+            }
+            return v.onApplyWindowInsets(in);
         });
         setContentView(web);
         registerBack();
@@ -182,6 +180,9 @@ public class MainActivity extends Activity {
 
     class Bridge {
         /** 알림 눌러서 열었을 때 어느 기능인지 (한 번만) */
+        @JavascriptInterface
+        public String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return ""; } }
+
         @JavascriptInterface
         public String takeLaunch() { String f = launchFeat; launchFeat = null; return f == null ? "" : f; }
 

@@ -57,6 +57,15 @@ public class MainActivity extends Activity {
     private volatile int insetTop = -1, insetBottom = 0;
     private int lastIme = 0;
     private volatile boolean pageReady = false;
+    private android.view.View cover;
+
+    void dropCover() {
+        runOnUiThread(() -> {
+            if (cover == null) return;
+            ((android.view.ViewGroup) cover.getParent()).removeView(cover);
+            cover = null;
+        });
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -130,25 +139,18 @@ public class MainActivity extends Activity {
             }
             return v.onApplyWindowInsets(in);
         });
-        web.setBackgroundColor(0xFF2A1C18);   // 웹 화면 뜨기 전 하얀 번쩍임 없게
-        setContentView(web);
-        // 폰 기본 시작 화면은 웹 화면이 뜰 때까지만 (최대 2.5초) — 이후엔 웹의 시작 화면이 이어서 보임
-        final long t0 = android.os.SystemClock.uptimeMillis();
-        final android.view.View content = findViewById(android.R.id.content);
-        content.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
-            @Override
-            public boolean onPreDraw() {
-                long e = android.os.SystemClock.uptimeMillis() - t0;
-                if (pageReady || e >= 2500) {
-                    content.getViewTreeObserver().removeOnPreDrawListener(this);
-                    // 화면이 실제로 보이기 시작한 순간을 웹에 알려줌 → 웹 시작 화면은 이때부터 시간을 셈
-                    content.postDelayed(() -> web.evaluateJavascript("window.__mncShown&&window.__mncShown()", null), 120);
-                    return true;
-                }
-                content.postDelayed(content::invalidate, 50);
-                return false;
-            }
-        });
+        web.setBackgroundColor(0xFF2A1C18);
+        // 웹 위에 밤색 가림막을 덮어두고, 웹이 시작 화면을 다 그렸다고 알려주면(ready) 걷어냄 → 중간 번쩍임 없음
+        android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+        root.addView(web);
+        cover = new android.view.View(this);
+        cover.setBackgroundColor(0xFF2A1C18);
+        root.addView(cover);
+        setContentView(root);
+        cover.postDelayed(this::dropCover, 3000);   // 혹시 신호가 안 와도 3초 뒤엔 걷음
+        // 폰 기본 시작 화면은 바로 사라지게 (사라지며 흐려지는 효과 없이)
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+            getSplashScreen().setOnExitAnimationListener(v -> v.remove());
         registerBack();
         web.loadUrl(REMOTE + "?v=" + System.currentTimeMillis());
     }
@@ -217,6 +219,10 @@ public class MainActivity extends Activity {
     }
 
     class Bridge {
+        /** 웹이 시작 화면을 다 그렸음 → 가림막 걷기 */
+        @JavascriptInterface
+        public void ready() { dropCover(); }
+
         /** 다른 앱에서 공유받은 글 (한 번만) */
         @JavascriptInterface
         public String takeShared() { String t = sharedText; sharedText = null; return t == null ? "" : t; }

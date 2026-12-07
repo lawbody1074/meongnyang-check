@@ -130,15 +130,16 @@ public class MainActivity extends Activity {
             }
             return v.onApplyWindowInsets(in);
         });
+        web.setBackgroundColor(0xFF2A1C18);   // 웹 화면 뜨기 전 하얀 번쩍임 없게
         setContentView(web);
-        // 시작 화면(아이콘)을 최소 0.7초는 보여주고, 웹 화면이 다 뜨면 넘어감 (최대 2.5초)
+        // 폰 기본 시작 화면은 웹 화면이 뜰 때까지만 (최대 2.5초) — 이후엔 웹의 시작 화면이 이어서 보임
         final long t0 = android.os.SystemClock.uptimeMillis();
         final android.view.View content = findViewById(android.R.id.content);
         content.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
             @Override
             public boolean onPreDraw() {
                 long e = android.os.SystemClock.uptimeMillis() - t0;
-                if ((pageReady && e >= 700) || e >= 2500) {
+                if (pageReady || e >= 2500) {
                     content.getViewTreeObserver().removeOnPreDrawListener(this);
                     return true;
                 }

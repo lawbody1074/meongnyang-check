@@ -3,5 +3,7 @@
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/splash_bg</item>
         <item name="android:windowSplashScreenBackground">@color/splash_bg</item>
+        <!-- 폰 기본 시작 화면엔 아이콘 없이 배경만 → 바로 이어서 웹 시작 화면(아이콘)이 뜸 -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_empty</item>
     </style>
 </resources>

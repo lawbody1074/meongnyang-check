@@ -141,6 +141,8 @@ public class MainActivity extends Activity {
                 long e = android.os.SystemClock.uptimeMillis() - t0;
                 if (pageReady || e >= 2500) {
                     content.getViewTreeObserver().removeOnPreDrawListener(this);
+                    // 화면이 실제로 보이기 시작한 순간을 웹에 알려줌 → 웹 시작 화면은 이때부터 시간을 셈
+                    content.postDelayed(() -> web.evaluateJavascript("window.__mncShown&&window.__mncShown()", null), 120);
                     return true;
                 }
                 content.postDelayed(content::invalidate, 50);

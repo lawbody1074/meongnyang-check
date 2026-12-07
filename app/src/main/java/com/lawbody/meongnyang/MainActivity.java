@@ -55,6 +55,7 @@ public class MainActivity extends Activity {
     private PermissionRequest pendingCam;
     private boolean triedLocal;
     private volatile int insetTop = -1, insetBottom = 0;
+    private int lastIme = 0;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -105,8 +106,24 @@ public class MainActivity extends Activity {
         // 화면 끝까지 그리기: 상태바·내비바 높이는 웹이 Android.insets()로 받아서 여백을 줌
         web.setOnApplyWindowInsetsListener((v, in) -> {
             float dp = getResources().getDisplayMetrics().density;
-            insetTop = Math.round(in.getSystemWindowInsetTop() / dp);
-            insetBottom = Math.round(in.getSystemWindowInsetBottom() / dp);
+            int ime = 0;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = in.getInsets(android.view.WindowInsets.Type.systemBars());
+                ime = in.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                insetTop = Math.round(bars.top / dp);
+                insetBottom = Math.round(bars.bottom / dp);
+            } else {
+                insetTop = Math.round(in.getSystemWindowInsetTop() / dp);
+                insetBottom = Math.round(in.getStableInsetBottom() / dp);
+            }
+            // 키보드가 뜨면 웹 화면을 키보드 위까지만 쓰게 줄임 (입력칸이 가려지지 않게)
+            android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp instanceof android.view.ViewGroup.MarginLayoutParams) {
+                android.view.ViewGroup.MarginLayoutParams m = (android.view.ViewGroup.MarginLayoutParams) lp;
+                if (m.bottomMargin != ime) { m.bottomMargin = ime; v.setLayoutParams(m); }
+            }
+            int imeDp = Math.round(ime / dp);
+            if (imeDp != lastIme) { lastIme = imeDp; web.evaluateJavascript("window.__mncIme&&window.__mncIme(" + imeDp + ")", null); }
             return in;
         });
         setContentView(web);

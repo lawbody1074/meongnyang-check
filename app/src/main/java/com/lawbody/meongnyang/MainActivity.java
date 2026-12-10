@@ -25,6 +25,10 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import com.android.installreferrer.api.InstallReferrerClient;
+import com.android.installreferrer.api.InstallReferrerStateListener;
+import com.android.installreferrer.api.ReferrerDetails;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -83,6 +87,8 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         launchFeat = getIntent() != null ? getIntent().getStringExtra("feat") : null;
         sharedText = sharedFrom(getIntent());
+        examData = examFrom(getIntent());
+        checkInstallReferrer();
         getWindow().setStatusBarColor(0xFFE9694A);
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#FFF5EE"));
@@ -205,7 +211,46 @@ public class MainActivity extends Activity {
     SharedPreferences prefs() { return getSharedPreferences("jamsum", MODE_PRIVATE); }
 
     /** 웹에서 window.Android.xxx() 로 부르는 기능들 */
-    private volatile String launchFeat = null, sharedText = null;
+    private volatile String launchFeat = null, sharedText = null, examData = null;
+
+    /** 병원 QR → e.html → meongnyang://exam?r=… 로 열렸을 때 검사 결과 데이터 */
+    static String examFrom(Intent it) {
+        if (it == null || it.getData() == null) return null;
+        Uri u = it.getData();
+        if (!"meongnyang".equals(u.getScheme())) return null;
+        String r = u.getQueryParameter("r");
+        return r == null || r.isEmpty() ? null : r;
+    }
+
+    void deliverExam() {
+        if (web != null && pageReady) web.post(() -> web.evaluateJavascript("window.__mncExam&&window.__mncExam()", null));
+    }
+
+    /** 플레이스토어에서 처음 설치했을 때: QR에 담겨 있던 결과를 이어받기 (처음 한 번만) */
+    void checkInstallReferrer() {
+        if (prefs().getBoolean("refDone", false)) return;
+        try {
+            InstallReferrerClient c = InstallReferrerClient.newBuilder(this).build();
+            c.startConnection(new InstallReferrerStateListener() {
+                @Override public void onInstallReferrerSetupFinished(int code) {
+                    try {
+                        if (code == InstallReferrerClient.InstallReferrerResponse.OK) {
+                            ReferrerDetails d = c.getInstallReferrer();
+                            String ref = d.getInstallReferrer();
+                            if (ref != null) {
+                                Uri q = Uri.parse("x://y?" + ref);
+                                String r = q.getQueryParameter("r");
+                                if (r != null && !r.isEmpty() && examData == null) { examData = r; deliverExam(); }
+                            }
+                        }
+                        if (code != InstallReferrerClient.InstallReferrerResponse.SERVICE_UNAVAILABLE) prefs().edit().putBoolean("refDone", true).apply();
+                    } catch (Exception ignored) {}
+                    try { c.endConnection(); } catch (Exception ignored) {}
+                }
+                @Override public void onInstallReferrerServiceDisconnected() {}
+            });
+        } catch (Exception ignored) {}
+    }
 
     static String sharedFrom(Intent it) {
         if (it == null || !Intent.ACTION_SEND.equals(it.getAction())) return null;
@@ -223,6 +268,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent it) {
         super.onNewIntent(it);
+        String ex = examFrom(it);
+        if (ex != null) { examData = ex; deliverExam(); }
         String sh = sharedFrom(it);
         if (sh != null && web != null) { sharedText = sh; web.evaluateJavascript("window.__mncShared&&window.__mncShared()", null); }
         String f = it.getStringExtra("feat");
@@ -237,6 +284,10 @@ public class MainActivity extends Activity {
         /** 다른 앱에서 공유받은 글 (한 번만) */
         @JavascriptInterface
         public String takeShared() { String t = sharedText; sharedText = null; return t == null ? "" : t; }
+
+        /** 병원 QR로 받은 검사 결과 (한 번만) */
+        @JavascriptInterface
+        public String takeExam() { String t = examData; examData = null; return t == null ? "" : t; }
 
         /** 복사해 둔 글 (병원 카톡 링크 찾기용) */
         @JavascriptInterface

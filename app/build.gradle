@@ -10,8 +10,8 @@ android {
         applicationId 'com.lawbody.meongnyang'
         minSdk 26
         targetSdk 36
-        versionCode 18
-        versionName '0.18'
+        versionCode 19
+        versionName '0.19'
     }
 
     // 테스트용 고정 서명 (빌드마다 열쇠가 바뀌면 폰에서 업데이트 설치가 안 됨)
@@ -32,4 +32,9 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+dependencies {
+    // 플레이스토어에서 설치할 때 QR에 담긴 검사 결과를 이어받기
+    implementation 'com.android.installreferrer:installreferrer:2.2'
 }
